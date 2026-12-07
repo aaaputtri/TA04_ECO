@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Peramalan Pendapatan E-Commerce (LSTM)</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+ body{font-family:system-ui,Arial,sans-serif;margin:0;background:#f4f6fa;color:#1d2433}
+ header{background:#1f3a93;color:#fff;padding:20px 32px}
+ header h1{margin:0;font-size:1.4rem} header p{margin:4px 0 0;opacity:.85;font-size:.9rem}
+ main{max-width:1100px;margin:24px auto;padding:0 16px}
+ .card{background:#fff;border-radius:10px;padding:20px;margin-bottom:20px;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+ .metrics{display:flex;gap:16px;flex-wrap:wrap}
+ .metric{flex:1;min-width:160px;background:#eef2ff;border-radius:8px;padding:12px 16px}
+ .metric b{display:block;font-size:1.3rem}
+ table{border-collapse:collapse;width:100%;margin-top:12px} th,td{padding:8px 10px;border-bottom:1px solid #e3e7ef;text-align:left}
+ input,button{padding:8px 12px;font-size:1rem} button{background:#1f3a93;color:#fff;border:0;border-radius:6px;cursor:pointer}
+ .note{font-size:.85rem;color:#566}
+ canvas{max-height:380px}
+</style>
+</head>
+<body>
+<header>
+ <h1>Peramalan Pendapatan Harian E-Commerce dengan LSTM</h1>
+ <p>Aplikasi Flask &ndash; TA-04 Pembelajaran Mesin</p>
+</header>
+<main>
+ <div class="card metrics">
+  <div class="metric">RMSE (data uji)<b id="rmse">-</b></div>
+  <div class="metric">MAE (data uji)<b id="mae">-</b></div>
+  <div class="metric">Jumlah hari data<b id="ndays">-</b></div>
+ </div>
+ <div class="card"><h3>Data Historis</h3><canvas id="histChart"></canvas></div>
+ <div class="card" id="testCard" style="display:none"><h3>Aktual vs Prediksi (Data Uji)</h3><canvas id="testChart"></canvas></div>
+ <div class="card">
+  <h3>Ramalan ke Depan</h3>
+  <label>Jumlah hari transaksi (1&ndash;30): <input type="number" id="n" value="7" min="1" max="30"></label>
+  <button onclick="loadForecast()">Ramal</button>
+  <canvas id="fcChart" style="margin-top:16px"></canvas>
+  <table id="fcTable"></table>
+  <p class="note">Ramalan bersifat rekursif; semakin jauh horizon, semakin besar ketidakpastian. Hari Sabtu dilewati karena tidak ada transaksi pada data.</p>
+ </div>
+</main>
+<script>
+const fmt = v => v.toLocaleString('id-ID',{maximumFractionDigits:2});
+let hist, fcChart, store = {};
+function line(id, labels, sets){
+  return new Chart(document.getElementById(id),{type:'line',data:{labels,datasets:sets},
+   options:{responsive:true,pointRadius:0,interaction:{mode:'index',intersect:false},
+   scales:{x:{ticks:{maxTicksLimit:12}}}}});
+}
+fetch('/api/history').then(r=>r.json()).then(d=>{
+  store = d;
+  document.getElementById('rmse').textContent = fmt(d.rmse);
+  document.getElementById('mae').textContent = fmt(d.mae);
+  document.getElementById('ndays').textContent = d.dates.length;
+  line('histChart', d.dates, [{label:'Pendapatan harian',data:d.values,borderColor:'#2c5fd8',borderWidth:1.5}]);
+  if(d.test){
+    document.getElementById('testCard').style.display='block';
+    line('testChart', d.test.dates, [
+      {label:'Aktual',data:d.test.actual,borderColor:'#2c5fd8'},
+      {label:'Prediksi LSTM',data:d.test.pred,borderColor:'#f28c28'}]);
+  }
+  loadForecast();
+});
+function loadForecast(){
+  const n = document.getElementById('n').value || 7;
+  fetch('/api/forecast?n='+n).then(r=>r.json()).then(d=>{
+    const hN = 30, hd = store.dates.slice(-hN), hv = store.values.slice(-hN);
+    const labels = hd.concat(d.forecast.map(f=>f.date));
+    const hData = hv.concat(d.forecast.map(()=>null));
+    const fData = hv.map((_,i)=> i==hv.length-1 ? hv[i] : null).concat(d.forecast.map(f=>f.value));
+    if(fcChart) fcChart.destroy();
+    fcChart = line('fcChart', labels, [
+      {label:'Historis',data:hData,borderColor:'#2c5fd8'},
+      {label:'Ramalan',data:fData,borderColor:'#d6336c',borderDash:[6,4],pointRadius:3}]);
+    document.getElementById('fcTable').innerHTML =
+      '<tr><th>Tanggal</th><th>Prediksi Pendapatan</th></tr>' +
+      d.forecast.map(f=>`<tr><td>${f.date}</td><td>${fmt(f.value)}</td></tr>`).join('');
+  });
+}
+</script>
+</body>
+</html>
